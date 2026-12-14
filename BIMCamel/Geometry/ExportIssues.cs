@@ -22,6 +22,11 @@ namespace BIMCamel.Geometry
         /// annotations); reported for completeness rather than as a fault.</summary>
         public static int NoTriangles;
 
+        /// <summary>Items with no triangles that were exported from their LINE primitives as
+        /// curve geometry — grid lines, reference and centre lines. Not a loss; reported so the
+        /// count of curve-only elements in the file is explained.</summary>
+        public static int LineElements;
+
         /// <summary>ELEMENTS lost entirely to vertex welding — every triangle they had became
         /// degenerate, i.e. the whole part is smaller than roughly half the weld tolerance.</summary>
         public static int CollapsedByWeld;
@@ -61,7 +66,7 @@ namespace BIMCamel.Geometry
 
         public static void Reset()
         {
-            TooSmall = NoTriangles = CollapsedByWeld = CollapsedFragments = Failed = BranchGeometryRecovered = 0;
+            TooSmall = NoTriangles = LineElements = CollapsedByWeld = CollapsedFragments = Failed = BranchGeometryRecovered = 0;
             OutsideNavisBox = BakedTransforms = 0;
             FailureSamples.Clear();
             OutsideSamples.Clear();
@@ -108,8 +113,10 @@ namespace BIMCamel.Geometry
                 sb.AppendLine($"  {BakedTransforms:N0} placement(s) were stretched or sheared, which IFC instancing cannot express; their shape was baked into the geometry instead");
             if (TooSmall > 0)
                 sb.AppendLine($"  {TooSmall:N0} part(s) left out by the minimum-size filter — a deliberate removal, not a loss; untick \"Skip geometry smaller than\" to keep them");
+            if (LineElements > 0)
+                sb.AppendLine($"  {LineElements:N0} element(s) drawn only with lines (grids, reference lines) were written as curves");
             if (NoTriangles > 0)
-                sb.AppendLine($"  {NoTriangles:N0} item(s) carried no triangles (groups / annotations — normal)");
+                sb.AppendLine($"  {NoTriangles:N0} item(s) carried no triangles or lines (groups / annotations — normal)");
             if (BranchGeometryRecovered > 0)
                 sb.AppendLine($"  {BranchGeometryRecovered:N0} geometry node(s) that also have children were exported (dropped before v0.8.0)");
             return sb.ToString();

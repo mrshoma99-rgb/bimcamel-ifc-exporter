@@ -1402,6 +1402,9 @@
                   <CheckBox x:Name="ChkQuantities" Style="{StaticResource Switch}" ToolTip="Compute and write IfcElementQuantity base quantities.">
                     <StackPanel><TextBlock Text="Base quantities"/><TextBlock Style="{StaticResource Desc}" Text="Qto_*BaseQuantities: volume, area, length, width, height"/></StackPanel>
                   </CheckBox>
+                  <CheckBox x:Name="ChkLines" Style="{StaticResource Switch}" ToolTip="Items drawn only with lines, such as grid lines, reference lines and centre lines, are written as curves (IfcGeometricCurveSet) with their properties, in their storey. Off leaves them out, as before.">
+                    <StackPanel><TextBlock Text="Grids and other lines"/><TextBlock Style="{StaticResource Desc}" Text="Line-only items written as curves"/></StackPanel>
+                  </CheckBox>
                   <CheckBox x:Name="ChkAutoClassify" Style="{StaticResource Switch}" Margin="0,0,0,4" ToolTip="Elements no mapping rule covers get an IFC class from fixed rules instead of IfcBuildingElementProxy: the IFC class a model already states, the Revit category (Walls, Pipes, Structural Framing…), then whole words in family, type and element names. Your mapping rules always win, nothing is guessed when the evidence is ambiguous, and each element records the rule that decided in the BIMCamel_Classification property set.">
                     <StackPanel><TextBlock Text="Auto-classify unmapped elements"/><TextBlock Style="{StaticResource Desc}" Text="Fixed rules, no network: stated IFC class, Revit category, then whole words in names"/></StackPanel>
                   </CheckBox>

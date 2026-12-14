@@ -42,6 +42,11 @@ namespace BIMCamel.Geometry
         public List<Data.IfcProp>? Properties;
         public string? ClassKey;
         public string TypeName = "", Level = "", MaterialName = "", ClassCode = "", GroupName = "";
+        /// <summary>World-space polylines in metres, before the export offset (flat x,y,z,…), for
+        /// an item drawn only with lines. Set only when <see cref="Instances"/> is empty.</summary>
+        public List<double[]>? Lines;
+        /// <summary>The item's colour, kept for line-only elements (meshes carry their own).</summary>
+        public Data.Material? LineColour;
     }
 
     /// <summary>
@@ -184,7 +189,15 @@ namespace BIMCamel.Geometry
                 }
             }
 
-            if (el.Instances.Count == 0)
+            if (el.Instances.Count == 0 && collapsedFrags == 0 && o.Lines)
+            {
+                // No triangles at all: maybe an item drawn only with lines, such as a grid line.
+                // Read once more for its lines, in metres like the meshes. Only these items pay.
+                el.Lines = MeshExtractor.ReadLines(frags, unitScale, o.WeldTol);
+                el.LineColour = itemMat;
+            }
+
+            if (el.Instances.Count == 0 && el.Lines == null)
             {
                 // Nothing survived. Distinguish "this node never had triangles" (a group or
                 // annotation — normal) from "the weld ate all of it" (a real, actionable loss).
@@ -205,7 +218,7 @@ namespace BIMCamel.Geometry
             // Ground truth: the placed instances must fit in the box Navisworks gives this item
             // (BoundsCheck). Also guards a cached shape that Fast instancing replayed wrongly.
             t = Probe.Now;
-            CheckBounds(item, el, unitScale, 10 * o.WeldTol);
+            if (el.Instances.Count > 0) CheckBounds(item, el, unitScale, 10 * o.WeldTol);
             Probe.Add(Probe.K.Hash, t);
 
             // Harvest only now that we know the item is actually exported — skips property reads
