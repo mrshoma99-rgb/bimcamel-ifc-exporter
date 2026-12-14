@@ -159,6 +159,7 @@ namespace BIMCamel.UI
             ChkZip.IsChecked = true;
             ChkProps.IsChecked = true; ChkMaterials.IsChecked = true; ChkQuantities.IsChecked = true;
             ChkAutoClassify.IsChecked = true;
+            ChkLines.IsChecked = true;
             ApplyAdvancedDefaults();
             InitAdvancedCard();
             TxtE.Text = TxtN.Text = TxtElev.Text = TxtRot.Text = "0";
@@ -1207,6 +1208,7 @@ namespace BIMCamel.UI
             GroupMap = CmbGroups.SelectedIndex > 0 ? maps.Group : null,
             ParamMap = BuildParamRules(), Roles = BuildRoles(), PropRules = BuildPropRules(),
             AutoClassify = ChkAutoClassify.IsChecked == true,
+            Lines = ChkLines.IsChecked == true,
             CategoryCache = new Dictionary<ModelItem, string?>()
         };
 
@@ -2216,7 +2218,9 @@ namespace BIMCamel.UI
             sb.AppendLine($"Base point  : {s.BasePointMode}  rotation {s.RotationDeg:0.###}°");
             sb.AppendLine($"Site offset : [{s.OffsetX:N3}, {s.OffsetY:N3}, {s.OffsetZ:N3}] m");
             sb.AppendLine($"Georef      : {GeorefLine(s, schema)}");
-            sb.AppendLine($"Elements    : {s.ElementCount:N0}");
+            sb.AppendLine(s.CurveElements > 0
+                ? $"Elements    : {s.ElementCount:N0}  ({s.CurveElements:N0} as curves: grids, reference lines)"
+                : $"Elements    : {s.ElementCount:N0}");
             sb.AppendLine(s.SourceTriangleCount > s.TriangleCount
                 ? $"Triangles   : {s.TriangleCount:N0}  (simplified from {s.SourceTriangleCount:N0}, {100.0 * s.TriangleCount / s.SourceTriangleCount:0.#} %)"
                 : $"Triangles   : {s.TriangleCount:N0}");
@@ -2437,7 +2441,7 @@ namespace BIMCamel.UI
             PropSource = CmbPropSource.SelectedIndex,
             MinSize = ChkMinSize.IsChecked == true, MinSizeMm = (TxtMinSizeMm.Text ?? "").Trim(),
             Simplify = ChkSimplify.IsChecked == true, SimplifyMm = (TxtSimplifyMm.Text ?? "").Trim(),
-            Validate = ChkValidate.IsChecked == true, Quantities = ChkQuantities.IsChecked == true, NoAutoClassify = ChkAutoClassify.IsChecked != true, Mapping = GridToText(),
+            Validate = ChkValidate.IsChecked == true, Quantities = ChkQuantities.IsChecked == true, NoAutoClassify = ChkAutoClassify.IsChecked != true, NoLines = ChkLines.IsChecked != true, Mapping = GridToText(),
             Crs = (TxtCrs.Text ?? "").Trim(), SurveyE = ParseD(TxtSurveyE.Text), SurveyN = ParseD(TxtSurveyN.Text), SurveyElev = ParseD(TxtSurveyElev.Text),
             Roles = RolesToText(), ParamRules = ParamRulesToText(), PropRules = PropRulesToText(),
             ProjectName = TxtProject.Text ?? "", SiteName = TxtSite.Text ?? "", BuildingName = TxtBuilding.Text ?? "", StoreyName = TxtStorey.Text ?? "",
@@ -2459,7 +2463,7 @@ namespace BIMCamel.UI
             CmbBasePoint.SelectedIndex = Clamp(p.BasePoint, CmbBasePoint.Items.Count);
             TxtE.Text = Inv(p.CustomE); TxtN.Text = Inv(p.CustomN); TxtElev.Text = Inv(p.CustomElev); TxtRot.Text = Inv(p.Rotation);
             ChkGeoref.IsChecked = p.Georef; ChkProps.IsChecked = p.Props; ChkMaterials.IsChecked = p.Materials;
-            ChkInstancing.IsChecked = p.Instancing; ChkValidate.IsChecked = p.Validate; ChkQuantities.IsChecked = p.Quantities; ChkAutoClassify.IsChecked = !p.NoAutoClassify;
+            ChkInstancing.IsChecked = p.Instancing; ChkValidate.IsChecked = p.Validate; ChkQuantities.IsChecked = p.Quantities; ChkAutoClassify.IsChecked = !p.NoAutoClassify; ChkLines.IsChecked = !p.NoLines;
             ChkFastInstancing.IsChecked = p.FastInstancing; ChkMergeParts.IsChecked = p.MergeParts;
             ChkZip.IsChecked = p.Zip; ChkShareTypeProps.IsChecked = p.ShareTypeProps;
             ChkSkipEmptyProps.IsChecked = p.SkipEmptyProps;

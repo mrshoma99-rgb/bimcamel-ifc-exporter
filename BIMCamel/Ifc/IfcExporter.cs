@@ -72,6 +72,10 @@ namespace BIMCamel.Ifc
         /// <summary>Navisworks sets exported as IfcGroup / IfcSystem / IfcZone.</summary>
         public int GroupCount;
 
+        /// <summary>Elements written as curves (IfcGeometricCurveSet) because they are drawn only
+        /// with lines: grid lines, reference and centre lines.</summary>
+        public int CurveElements;
+
         /// <summary>Comparison against the previous export's manifest, when there was one.</summary>
         public RevisionManifest.Diff? Revision;
 
@@ -118,7 +122,7 @@ namespace BIMCamel.Ifc
             foreach (var el in elements)
             {
                 index++;
-                if (el.Indices.Count == 0) continue;
+                if (el.Indices.Count == 0 && el.Lines == null) continue;
                 // Roll lazily before the next element once the soft limit was crossed — avoids an
                 // empty trailing part if the limit trips on the very last element (v-features F2).
                 if (needRoll)
@@ -162,7 +166,7 @@ namespace BIMCamel.Ifc
             foreach (var el in elements)
             {
                 index++;
-                if (el.Instances.Count == 0) continue;
+                if (el.Instances.Count == 0 && el.Lines == null) continue;
                 if (needRoll)
                 {
                     doc.Finish(schema, computeQuantities, summary);
@@ -209,10 +213,11 @@ namespace BIMCamel.Ifc
             public readonly Dictionary<DedupKey, GeomDef> Geom = new();             // instanced: per-file dedup
             public readonly Dictionary<DedupKey, GeomDef> ElemGeom = new();         // element-level: merged shapes
             public readonly Dictionary<(double, double, double, double), int> Styles = new(); // colour → shared style
+            public readonly Dictionary<(double, double, double), int> CurveStyles = new(); // colour → shared curve style
             /// <summary>Every GlobalId written so far in this EXPORT — shared by split parts, which
             /// together are one deliverable. Guid, not its 22-char text, to keep it small.</summary>
             public readonly HashSet<Guid> Guids;
-            public int Elem, Tris, Insts, UniqueGeom, MergedElems, MergedShapes;
+            public int Elem, Tris, Insts, UniqueGeom, MergedElems, MergedShapes, Curves;
             public long SrcTris;
             public int Mapped, ProxyUnmapped, ProxyDegraded, GuidCollisions;
             public readonly Dictionary<string, int> ByEntity = new(StringComparer.Ordinal);
@@ -272,6 +277,7 @@ namespace BIMCamel.Ifc
                 sum.MergedElements += MergedElems; sum.MergedShapes += MergedShapes;
                 sum.MappedCount += Mapped; sum.ProxyUnmapped += ProxyUnmapped; sum.ProxyDegraded2x3 += ProxyDegraded;
                 sum.GuidCollisions += GuidCollisions;
+                sum.CurveElements += Curves;
                 foreach (var kv in ByEntity) { sum.ByEntity.TryGetValue(kv.Key, out int n); sum.ByEntity[kv.Key] = n + kv.Value; }
                 if (Storeys.Count > sum.StoreyCount) sum.StoreyCount = Storeys.Count;
                 if (computeQuantities && Elem > 0) sum.QuantitiesWritten = true;
@@ -281,6 +287,12 @@ namespace BIMCamel.Ifc
 
         private static void WriteMeshElement(Doc d, IfcSchema schema, IMeshWriter mw, ElementMesh el, CoordTransform t, double unitScale, bool computeQuantities, int index)
         {
+            if (el.Lines != null && el.Indices.Count == 0)
+            {
+                WriteCurveElement(d, schema, el.Lines, el.Material, t, el.InstanceGuid, el.SourceKey, el.Name, el.Properties,
+                    el.ClassKey, el.TypeName, el.Level, el.MaterialName, el.ClassCode, el.GroupName, index);
+                return;
+            }
             var w = d.W;
             var (storeyId, storeyPlace, storeyAxis) = d.Storeys.Get(el.Level);
             long tg = ExportTiming.Now;
@@ -329,7 +341,15 @@ namespace BIMCamel.Ifc
             // IfcCartesianPointList3D / CoordIndex. Both are LIST [1:?], so an empty aggregate
             // makes the whole file schema-invalid and strict readers reject it. The extractor
             // already filters these out; never write one even if a caller slips one through.
-            if (el.Instances.All(i => i.Mesh == null || i.Mesh.Indices.Count == 0)) return;
+            if (el.Instances.All(i => i.Mesh == null || i.Mesh.Indices.Count == 0))
+            {
+                // An item drawn only with lines (a grid line): written as curves, in metres
+                // before the offset like every instance translation.
+                if (el.Lines != null)
+                    WriteCurveElement(d, schema, el.Lines, el.LineColour, new CoordTransform(1.0, minX, minY, minZ), el.InstanceGuid, el.SourceKey, el.Name, el.Properties,
+                        el.ClassKey, el.TypeName, el.Level, el.MaterialName, el.ClassCode, el.GroupName, index);
+                return;
+            }
 
             var (storeyId, storeyPlace, storeyAxis) = d.Storeys.Get(el.Level);
             var mapped = new List<int>(el.Instances.Count);
@@ -413,6 +433,92 @@ namespace BIMCamel.Ifc
             d.Manifest.Put(guid, hm.Value, el.Name, el.TypeName);
 
             d.Elem++;
+        }
+
+        /// <summary>
+        /// An element drawn only with lines — a grid line, a reference or centre line — written
+        /// as an IfcGeometricCurveSet of IfcPolyline in a 'Body' representation, so viewers draw
+        /// it where the model has it. Everything else (storey, properties, class, group, type,
+        /// GlobalId, revision signature) is the same as for a meshed element. No quantities: a
+        /// line has no volume or area, and a Qto set of zeros would only mislead.
+        /// </summary>
+        private static void WriteCurveElement(Doc d, IfcSchema schema, List<double[]> lines, Material? colour, CoordTransform t,
+            Guid instanceGuid, string sourceKey, string name, List<IfcProp>? props,
+            string? classKey, string typeName, string level, string materialName, string classCode, string groupName, int index)
+        {
+            var w = d.W;
+            var (storeyId, storeyPlace, storeyAxis) = d.Storeys.Get(level);
+            long tg = ExportTiming.Now;
+            var curves = new List<int>(lines.Count);
+            foreach (var pl in lines)
+            {
+                int n = pl.Length / 3;
+                if (n < 2) continue;
+                var pts = new int[n];
+                for (int i = 0; i < n; i++)
+                {
+                    int id = w.Begin("IFCCARTESIANPOINT");
+                    w.Tok('(');
+                    w.WriteReal(t.X(pl[i * 3])); w.Sep();
+                    w.WriteReal(t.Y(pl[i * 3 + 1])); w.Sep();
+                    w.WriteReal(t.Z(pl[i * 3 + 2]));
+                    w.Tok(')');
+                    w.End();
+                    pts[i] = id;
+                }
+                int poly = w.Begin("IFCPOLYLINE");
+                w.Tok('(');
+                for (int i = 0; i < n; i++) { if (i > 0) w.Sep(); w.RefTok(pts[i]); }
+                w.Tok(')');
+                w.End();
+                curves.Add(poly);
+            }
+            if (curves.Count == 0) return;   // IfcGeometricCurveSet.Elements is SET [1:?]
+            int set = w.Begin("IFCGEOMETRICCURVESET");
+            w.Tok('(');
+            for (int i = 0; i < curves.Count; i++) { if (i > 0) w.Sep(); w.RefTok(curves[i]); }
+            w.Tok(')');
+            w.End();
+            if (colour != null) WriteCurveStyle(w, schema, d.CurveStyles, set, colour);
+            int rep = WriteShapeRep(w, d.S.Ctx, "GeometricCurveSet", set);
+            ExportTiming.GeomWriteTicks += ExportTiming.Now - tg;
+            int prodShape = WriteProdShape(w, rep);
+            int place = WriteLocalPlacement(w, storeyPlace, storeyAxis);
+            string guid = StableGuid(d, instanceGuid, sourceKey, name, index);
+            int elId = WriteElement(d, w, schema, classKey, typeName, guid, d.S.Owner, name, place, prodShape);
+            long tp = ExportTiming.Now;
+            if (props != null && props.Count > 0) RegisterPropertySets(w, d.Id, d.S.Owner, elId, props, d.Psets, d.Shared, TypeKeyOf(classKey, typeName), typeName);
+            ExportTiming.PropWriteTicks += ExportTiming.Now - tp;
+            if (!d.ByStorey.TryGetValue(storeyId, out var lst)) { lst = new List<int>(); d.ByStorey[storeyId] = lst; }
+            lst.Add(elId);
+            d.Occ.Add(new Occ { Id = elId, ClassKey = classKey ?? "", TypeName = typeName ?? "", Material = materialName ?? "", ClassCode = classCode ?? "", Group = groupName ?? "" });
+
+            var hm = RevisionManifest.Hasher.Start();
+            HashSemantics(ref hm, classKey, typeName, level, materialName, classCode, groupName);
+            hm.Add(-lines.Count);   // negative: never equal to a mesh's index count
+            foreach (var pl in lines) for (int i = 0; i < pl.Length; i++) hm.Add(pl[i]);
+            d.Manifest.Put(guid, hm.Value, name, typeName);
+
+            d.Elem++; d.Curves++;
+        }
+
+        /// <summary>
+        /// Colours a curve set. Lines take IfcCurveStyle, not the surface style a mesh gets
+        /// (a surface style on a curve is ignored or rejected by most viewers). Shared per colour
+        /// per file, like <see cref="WriteStyle"/>.
+        /// </summary>
+        private static void WriteCurveStyle(StreamingStepWriter w, IfcSchema schema, Dictionary<(double, double, double), int> styles, int item, Material m)
+        {
+            var key = (m.R, m.G, m.B);
+            if (!styles.TryGetValue(key, out int style))
+            {
+                int col = w.Write($"IFCCOLOURRGB($,{R(m.R)},{R(m.G)},{R(m.B)})");
+                style = schema == IfcSchema.Ifc4
+                    ? w.Write($"IFCCURVESTYLE('colour',$,$,{Ref(col)},.T.)")
+                    : w.Write($"IFCPRESENTATIONSTYLEASSIGNMENT(({Ref(w.Write($"IFCCURVESTYLE('colour',$,$,{Ref(col)})"))}))");
+                styles[key] = style;
+            }
+            w.Write($"IFCSTYLEDITEM({Ref(item)},({Ref(style)}),$)");
         }
 
         /// <summary>

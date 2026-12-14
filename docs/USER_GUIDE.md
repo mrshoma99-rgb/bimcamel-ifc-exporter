@@ -149,7 +149,12 @@ says "defaults" or how many differ from them (e.g. "2 changed"), and
 ### Data — what each element carries
 - **What to export:** properties, materials/colours, base quantities
   (volume / area / length / width / height as `Qto_*BaseQuantities`), and
-  **Auto-classify unmapped elements** (on by default, see Mapping below).
+  **Auto-classify unmapped elements** (on by default, see Mapping below), and
+  **Grids and other lines** (on by default): items drawn only with lines, such as
+  grid lines, reference lines and centre lines, are written as curves
+  (`IfcGeometricCurveSet` of `IfcPolyline`) with their properties, storey and
+  group. They have no quantities. Off leaves them out, as before. Grid line
+  labels drawn as text are not exported: Navisworks does not hand text over.
 - **Read properties from:** three choices, one per row: which level of the selection tree each element's
   properties come from. Navisworks exports geometry, but Revit puts its
   **Element** tab on the element node *above* the geometry (SmartPlant 3D and
@@ -508,7 +513,7 @@ after.
 Navisworks models are triangulated geometry + properties. That means, honestly:
 
 - **Mesh geometry only** — every element is `IfcFacetedBrep` /
-  triangulated surfaces. No parametric solids, no extrusion profiles, no
+  triangulated surfaces (line-only items such as grids are curves). No parametric solids, no extrusion profiles, no
   native BIM re-authoring. Editing-grade IFC needs the authoring tool.
 - **No spaces/rooms** (`IfcSpace`) — Navisworks does not carry them.
   Consequently no space boundaries and no COBie space/zone sheets.

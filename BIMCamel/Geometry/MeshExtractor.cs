@@ -71,6 +71,10 @@ namespace BIMCamel.Geometry
         /// <summary>Classify elements no set rule mapped by the fixed rules in
         /// <see cref="RuleClassifier"/> instead of leaving them as proxies.</summary>
         public bool AutoClassify;
+
+        /// <summary>Export items drawn only with lines (grids, reference and centre lines) as
+        /// curve geometry instead of dropping them. On by default.</summary>
+        public bool Lines = true;
         /// <summary>Model units → metres, for the rules' shape check.</summary>
         public double ClassifyUnitScale = 1;
         /// <summary>Per-export memo of each node's Revit category (see RuleClassifier.ClassifyItem).</summary>
@@ -97,6 +101,11 @@ namespace BIMCamel.Geometry
         public string ClassCode = "";         // → IfcClassificationReference
         /// <summary>Triangles before simplification; 0 = not simplified (same as Indices).</summary>
         public int SourceTriangles;
+
+        /// <summary>World-space polylines (flat x,y,z,…) for an item drawn only with lines — a
+        /// grid line, a reference line. Set only when the item has no triangles; the exporter
+        /// then writes it as IfcGeometricCurveSet instead of a mesh.</summary>
+        public List<double[]>? Lines;
 
         /// <summary>Base quantities, measured while welding (v5 E4). Null when quantities were not
         /// requested — the exporter then falls back to its own pass.</summary>
@@ -168,7 +177,13 @@ namespace BIMCamel.Geometry
                 }
             ExportTiming.ReadTicks += ExportTiming.Now - ts;
 
-            if (sink.TriangleCount == 0) { ExportIssues.NoTriangles++; return null; }
+            if (sink.TriangleCount == 0)
+            {
+                // No triangles: a group, an annotation, or an item drawn only with lines (a grid).
+                var lines = o.Lines ? ReadLines(comPaths, groups, 1.0, o.WeldTol) : null;
+                if (lines == null) { ExportIssues.NoTriangles++; return null; }
+                return Semantics(item, new ElementMesh { Lines = lines }, o, hasClass, hasCode, hasGroup, hasRoles);
+            }
 
             // Ground truth: what we read must fit in the box Navisworks gives this item. The sink
             // tracked the world extents while reading, so only the item's box costs a call.
@@ -224,17 +239,45 @@ namespace BIMCamel.Geometry
                 Probe.Add(Probe.K.Simplify, ts);
             }
 
-            long tk0 = Probe.Now;
-            string key = hasClass || hasCode || hasGroup ? ItemCollector.ItemKey(item, o.KeyCache) : "";
-            tk0 = Probe.Lap(Probe.K.ItemKey, tk0);
-            var em = new ElementMesh
+            return Semantics(item, new ElementMesh
             {
                 Vertices = verts,
                 Indices = idx,
                 SourceTriangles = sourceTris,
-                ClassKey = hasClass && o.ClassMap!.TryGetValue(key, out var ck) ? ck : null,
                 Quantities = measuredOk ? measured : (MeshQty?)null
-            };
+            }, o, hasClass, hasCode, hasGroup, hasRoles);
+        }
+
+        /// <summary>
+        /// Reads an item's line primitives as world-space polylines, or null when it has none.
+        /// Called only for items the triangle pass found empty, so solids never pay for it.
+        /// </summary>
+        internal static List<double[]>? ReadLines(IEnumerable<InwOaPath3> comPaths, InstanceGroups groups, double scale, double tol)
+        {
+            var frags = new List<InwOaFragment3>();
+            foreach (InwOaPath3 path in comPaths) frags.AddRange(groups.Own(path, out _));
+            return ReadLines(frags, scale, tol);
+        }
+
+        /// <summary>Same, for fragments already gathered.</summary>
+        internal static List<double[]>? ReadLines(List<InwOaFragment3> frags, double scale, double tol)
+        {
+            long ts = ExportTiming.Now;
+            var lines = frags.Count == 0 ? null : LineSink.Read(frags, scale, tol > 0 ? tol : 1e-9 * Math.Max(scale, 1e-12));
+            ExportTiming.ReadTicks += ExportTiming.Now - ts;
+            if (lines == null || lines.Count == 0) return null;
+            ExportIssues.LineElements++;
+            return lines;
+        }
+
+        /// <summary>Names, ids, colour, properties and class for an element whose geometry is read.</summary>
+        private static ElementMesh Semantics(ModelItem item, ElementMesh em, ExtractOptions o, bool hasClass, bool hasCode, bool hasGroup, bool hasRoles)
+        {
+            long ts;
+            long tk0 = Probe.Now;
+            string key = hasClass || hasCode || hasGroup ? ItemCollector.ItemKey(item, o.KeyCache) : "";
+            tk0 = Probe.Lap(Probe.K.ItemKey, tk0);
+            em.ClassKey = hasClass && o.ClassMap!.TryGetValue(key, out var ck) ? ck : null;
             em.Name = item.DisplayName ?? "";
             tk0 = Probe.Lap(Probe.K.ItemName, tk0);
             em.InstanceGuid = item.InstanceGuid;

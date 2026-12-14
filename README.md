@@ -56,6 +56,10 @@ export — BIMCamel fills that gap without the slowness and setup friction of th
 - **Type objects, materials, classification, base quantities** (volume / area / length / width /
   height, into the standard per-class `Qto_*BaseQuantities` sets), **multi-storey** spatial
   structure from a Level property, with **real storey elevations** read from the model's grids.
+- **Grids and other lines** — items drawn only with lines (grid lines, reference and centre
+  lines) are written as `IfcGeometricCurveSet` curves with their properties, storey and group,
+  instead of being dropped. Touching segments are joined back into one polyline, so a grid line
+  that arrives as 13 pieces is written as one. On by default ("Grids and other lines").
 - **Groups** — export each mapped set as `IfcGroup`, `IfcSystem` or `IfcZone` with
   `IfcRelAssignsToGroup` membership.
 - **Coordinates & georeferencing** — base point (where the local origin sits) and survey point

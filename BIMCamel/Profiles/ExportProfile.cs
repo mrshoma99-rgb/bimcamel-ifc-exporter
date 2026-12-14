@@ -62,6 +62,8 @@ namespace BIMCamel.Profiles
         /// <summary>Stored inverted so a profile saved before the option existed (no member, so
         /// false) loads with auto-classify ON, its default.</summary>
         [DataMember] public bool NoAutoClassify;
+        /// <summary>Inverted for the same reason: grids and other line-only items export by default.</summary>
+        [DataMember] public bool NoLines;
         [DataMember] public string Mapping = "";
 
         // ── real-world georeferencing (kept apart from the base point above) ──────────────
