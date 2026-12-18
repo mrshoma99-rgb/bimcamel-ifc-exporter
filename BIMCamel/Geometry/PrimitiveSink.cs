@@ -36,7 +36,22 @@ namespace BIMCamel.Geometry
         /// Column-major 4x4 local→world matrix for the fragment currently being walked.
         /// 16 doubles; null means identity.
         /// </summary>
-        public double[]? CurrentTransform { get; set; }
+        public double[]? CurrentTransform
+        {
+            get => _m;
+            set
+            {
+                _m = value;
+                // A mirroring matrix turns every triangle inside out; swap two corners so the
+                // faces still point outward (the instanced path does the same when it bakes one).
+                _flip = value != null &&
+                    value[0] * (value[5] * value[10] - value[6] * value[9]) -
+                    value[4] * (value[1] * value[10] - value[2] * value[9]) +
+                    value[8] * (value[1] * value[6] - value[2] * value[5]) < 0;
+            }
+        }
+        private double[]? _m;
+        private bool _flip;
 
         /// <summary>
         /// Uniform factor applied to every ordinate as it is read (model units → metres for the
@@ -55,9 +70,10 @@ namespace BIMCamel.Geometry
 
         public void Triangle(InwSimpleVertex v1, InwSimpleVertex v2, InwSimpleVertex v3)
         {
-            Indices.Add(AddVertex(v1));
-            Indices.Add(AddVertex(v2));
-            Indices.Add(AddVertex(v3));
+            int a = AddVertex(v1), b = AddVertex(v2), c = AddVertex(v3);
+            Indices.Add(a);
+            if (_flip) { Indices.Add(c); Indices.Add(b); }
+            else { Indices.Add(b); Indices.Add(c); }
             TriangleCount++;
         }
 
