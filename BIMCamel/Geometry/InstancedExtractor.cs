@@ -459,13 +459,28 @@ namespace BIMCamel.Geometry
                 inst.Rotation = new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
                 ExportIssues.BakedTransforms++;
             }
+            else if (Det(inst.Rotation) < 0)
+            {
+                // A mirrored copy (a mirrored link, group or family instance). Its matrix is a
+                // reflection, which IfcCartesianTransformationOperator3D cannot carry reliably:
+                // viewers rebuild a right-handed frame from Axis1/Axis3, so the copy came out
+                // rotated instead of mirrored and looked distorted or misplaced. The matrix is
+                // split as M = (M·F)·F with F = flip of local Z: F is baked into the mesh (once
+                // per source mesh, so every mirrored copy still shares one shape) and M·F, a
+                // proper rotation, is what gets written.
+                t = Probe.Now;
+                var mir = Mirrored.GetValue(lm, MirrorZ);
+                Probe.Add(Probe.K.Hash, t);
+                lm = mir.Mesh; dk = mir.Key;
+                inst.Rotation[6] = -inst.Rotation[6]; inst.Rotation[7] = -inst.Rotation[7]; inst.Rotation[8] = -inst.Rotation[8];
+            }
             inst.Mesh = lm;
             inst.Key = dk;   // the exporter dedups by this key, per output file (option C)
             return inst;
         }
 
-        /// <summary>True when the 3x3 is a rotation (or mirror) times one uniform scale — the only
-        /// kind of linear map IfcCartesianTransformationOperator3D can express.</summary>
+        /// <summary>True when the 3x3 is a rotation (or mirror) times one uniform scale. A mirror
+        /// passes here but is split off by the caller before writing.</summary>
         private static bool IsSimilarity(double[] r)
         {
             double sx = Math.Sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
@@ -483,6 +498,23 @@ namespace BIMCamel.Geometry
                 && Math.Abs(r[3] * r[6] + r[4] * r[7] + r[5] * r[8]) <= tol * s2;
         }
 
+        private sealed class MirroredMesh { public LocalMesh Mesh = null!; public DedupKey Key; }
+
+        /// <summary>Each source mesh's Z-mirrored twin, made once and shared by all its mirrored
+        /// copies. Weak keys: an entry lives only as long as its source mesh.</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocalMesh, MirroredMesh> Mirrored =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<LocalMesh, MirroredMesh>();
+
+        private static MirroredMesh MirrorZ(LocalMesh lm)
+        {
+            var m = Bake(lm, new double[] { 1, 0, 0, 0, 1, 0, 0, 0, -1 });
+            m.SourceTriangles = lm.SourceTriangles;
+            return new MirroredMesh { Mesh = m, Key = Key(m) };
+        }
+
+        private static double Det(double[] r)
+            => r[0] * (r[4] * r[8] - r[5] * r[7]) - r[3] * (r[1] * r[8] - r[2] * r[7]) + r[6] * (r[1] * r[5] - r[2] * r[4]);
+
         /// <summary>The local mesh with a 3x3 (column-major) applied to every vertex. A mirroring
         /// map turns triangles inside out, so their winding is reversed to keep normals outward.</summary>
         private static LocalMesh Bake(LocalMesh lm, double[] r)
@@ -496,7 +528,7 @@ namespace BIMCamel.Geometry
                 nv.Add(r[1] * x + r[4] * y + r[7] * z);
                 nv.Add(r[2] * x + r[5] * y + r[8] * z);
             }
-            double det = r[0] * (r[4] * r[8] - r[5] * r[7]) - r[3] * (r[1] * r[8] - r[2] * r[7]) + r[6] * (r[1] * r[5] - r[2] * r[4]);
+            double det = Det(r);
             var idx = lm.Indices;
             if (det < 0)
             {
